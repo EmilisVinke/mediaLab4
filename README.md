@@ -7,7 +7,7 @@ https://webrtc.github.io/samples/
 
 # Requirements for repository
   - You have to clone this repository and make two branches (master and develop).
-  - The develop branch should contain commits of every new feature of the AR application.
+  - The develop branch should contain commits of every new feature of the WebRTC application.
   - When all features will be ready you have to merge the development branch to the master.
 
 # Requirements for WebRTC application

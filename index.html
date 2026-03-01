@@ -1,102 +1,67 @@
 <!DOCTYPE html>
-<!--
- *  Copyright (c) 2015 The WebRTC project authors. All Rights Reserved.
- *
- *  Use of this source code is governed by a BSD-style license
- *  that can be found in the LICENSE file in the root of the source
- *  tree.
--->
-<html>
+<html lang="en">
 <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebRTC Camera Filters</title>
 
-    <meta charset="utf-8">
-    <meta name="description" content="WebRTC code samples">
-    <meta name="viewport" content="width=device-width, user-scalable=yes, initial-scale=1, maximum-scale=1">
-    <meta itemprop="description" content="Client-side WebRTC code samples">
-    <meta itemprop="image" content="../../../images/webrtc-icon-192x192.png">
-    <meta itemprop="name" content="WebRTC code samples">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta id="theme-color" name="theme-color" content="#ffffff">
-
-    <base target="_blank">
-
-    <title>getUserMedia + CSS filters</title>
-
-    <link rel="icon" sizes="192x192" href="../../../images/webrtc-icon-192x192.png">
-    <link href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700" rel="stylesheet" type="text/css">
-    <link rel="stylesheet" href="../../../css/main.css">
-
-    <style>
-        .none {
-            -webkit-filter: none;
-            filter: none;
-        }
-
-        .blur {
-            -webkit-filter: blur(3px);
-            filter: blur(3px);
-        }
-
-        .grayscale {
-            -webkit-filter: grayscale(1);
-            filter: grayscale(1);
-        }
-
-        .invert {
-            -webkit-filter: invert(1);
-            filter: invert(1);
-        }
-
-        .sepia {
-            -webkit-filter: sepia(1);
-            filter: sepia(1);
-        }
-
-        button#snapshot {
-            margin: 0 10px 25px 0;
-            width: 110px;
-        }
-
-        video {
-            object-fit: cover;
-        }
-    </style>
-
+  <!-- Styles -->
+  <link rel="stylesheet" href="styles.css">
 </head>
 
 <body>
-<div id="container">
+  <div id="container">
 
-    <h1><a href="//webrtc.github.io/samples/" title="WebRTC samples homepage">WebRTC samples</a> <span>getUserMedia + CSS filters</span>
+    <h1>
+      WebRTC Camera Filters
+      <span>Live preview on the left • Most recent snapshot on the right</span>
     </h1>
 
-    <video playsinline autoplay></video>
+    <!-- Controls -->
+    <div class="controls">
 
-    <label for="filter">Filter: </label>
-    <select id="filter">
-        <option value="none">None</option>
-        <option value="blur">Blur</option>
-        <option value="grayscale">Grayscale</option>
-        <option value="invert">Invert</option>
-        <option value="sepia">Sepia</option>
-    </select>
+      <div class="control">
+        <label for="filter">Filter</label>
+        <select id="filter">
+          <option value="none">None</option>
+          <option value="grayscale">Grayscale</option>
+          <option value="sepia">Sepia</option>
+          <option value="invert">Invert</option>
+          <option value="blur">Blur</option>
+          <option value="canny">Canny Edge</option>
+        </select>
+      </div>
 
-    <button id="snapshot">Take snapshot</button>
+      <div class="control" id="grainContainer" hidden>
+        <label for="grain">
+          Canny Grain: <strong><span id="grainValue">35</span></strong>
+        </label>
+        <input type="range" id="grain" min="0" max="100" value="35">
+      </div>
 
-    <canvas></canvas>
+      <div class="control">
+        <label>&nbsp;</label>
+        <button id="snapshot">Take Snapshot</button>
+      </div>
 
-    <p>Draw a frame from the getUserMedia video stream onto the canvas element, then apply CSS filters.</p>
+    </div>
 
-    <p>The variables <code>canvas</code>, <code>video</code> and <code>stream</code> are in global scope, so you can
-        inspect them from the console.</p>
+    <!-- Stage -->
+    <div class="stage">
 
-    <a href="https://github.com/webrtc/samples/tree/gh-pages/src/content/getusermedia/filter"
-       title="View source for this page on GitHub" id="viewSource">View source on GitHub</a>
-</div>
+      <div class="panel" data-label="Live Feed">
+        <video playsinline autoplay muted></video>
+      </div>
 
-<script src="https://webrtc.github.io/adapter/adapter-latest.js"></script>
-<script src="./main.js" async></script>
+      <div class="panel" data-label="Snapshot">
+        <canvas></canvas>
+      </div>
 
+    </div>
 
+  </div>
+
+  <!-- Script -->
+  <script src="main.js"></script>
 </body>
 </html>

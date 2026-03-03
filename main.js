@@ -8,50 +8,38 @@ document.addEventListener('DOMContentLoaded', () => {
   const grainInput = document.getElementById('grain');
   const grainValue = document.getElementById('grainValue');
 
-  const video = window.video = document.querySelector('video');
-  const snapshotCanvas = window.canvas = document.querySelector('canvas');
+  const video = document.querySelector('video');
+  const snapshotCanvas = document.querySelector('canvas');
   const snapCtx = snapshotCanvas.getContext('2d', { willReadFrequently: true });
 
-  // Snapshot (right) canvas size
-  snapshotCanvas.width = 480;
-  snapshotCanvas.height = 360;
+  // Sizes used everywhere
+  const W = 480, H = 360;
+  snapshotCanvas.width = W;
+  snapshotCanvas.height = H;
+
+  // Detect Edge (Chromium)
+  const isEdge = /\sEdg\//.test(navigator.userAgent);
 
   // ---------------------
-  // Live Canny canvas (left, replaces <video> when canny selected)
+  // Live canvas (LEFT) — used for ALL modes (fixes Edge CSS-filter-on-video issues)
   // ---------------------
-  const liveCannyCanvas = document.createElement('canvas');
-  liveCannyCanvas.width = 480;
-  liveCannyCanvas.height = 360;
-  liveCannyCanvas.setAttribute('aria-label', 'Live canny preview');
-  const liveCtx = liveCannyCanvas.getContext('2d', { willReadFrequently: true });
+  const liveCanvas = document.createElement('canvas');
+  liveCanvas.width = W;
+  liveCanvas.height = H;
+  liveCanvas.setAttribute('aria-label', 'Live preview');
+  const liveCtx = liveCanvas.getContext('2d', { willReadFrequently: true });
 
-  // Insert live canny canvas in the same spot as the video (left column)
-  video.parentElement?.insertBefore(liveCannyCanvas, video);
+  // Put live canvas where the video is
+  video.parentElement?.insertBefore(liveCanvas, video);
 
-  // Offscreen buffer for grabbing frames from video
+  // Hide the <video> (it remains the camera source)
+  video.style.display = 'none';
+
+  // Offscreen buffer for canny processing
   const grabCanvas = document.createElement('canvas');
-  grabCanvas.width = 480;
-  grabCanvas.height = 360;
+  grabCanvas.width = W;
+  grabCanvas.height = H;
   const grabCtx = grabCanvas.getContext('2d', { willReadFrequently: true });
-
-  // ---------------------
-  // Snapshot button (right canvas updates ONLY here)
-  // ---------------------
-  snapshotButton.addEventListener('click', () => {
-    const mode = filterSelect.value;
-
-    if (mode !== 'canny') {
-      // CSS filter snapshot
-      snapshotCanvas.className = mode;
-      snapCtx.drawImage(video, 0, 0, snapshotCanvas.width, snapshotCanvas.height);
-      return;
-    }
-
-    // Canny snapshot copies the live canny preview
-    snapshotCanvas.className = 'none';
-    snapCtx.clearRect(0, 0, snapshotCanvas.width, snapshotCanvas.height);
-    snapCtx.drawImage(liveCannyCanvas, 0, 0, snapshotCanvas.width, snapshotCanvas.height);
-  });
 
   // ---------------------
   // UI events
@@ -65,97 +53,140 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ---------------------
-  // Camera init
+  // Snapshot button (RIGHT updates ONLY here)
   // ---------------------
-  navigator.mediaDevices.getUserMedia({ audio: false, video: true })
-    .then((stream) => {
-      window.stream = stream;
-      video.srcObject = stream;
+  snapshotButton.addEventListener('click', () => {
+    // Snapshot is always the most recent frame from LEFT canvas
+    snapshotCanvas.className = 'none'; // canvas is already filtered in pixels
+    snapCtx.clearRect(0, 0, W, H);
+    snapCtx.drawImage(liveCanvas, 0, 0, W, H);
+  });
 
-      video.addEventListener('loadedmetadata', () => {
-        updateMode();
-      }, { once: true });
+  // ---------------------
+  // Start camera (Edge: explicit play() helps)
+  // ---------------------
+  startCamera().then(() => {
+    updateMode();
+    startLoop();
+  }).catch((e) => {
+    console.log('Camera failed:', e.name, e.message);
+  });
 
-      updateMode();
-    })
-    .catch((error) => {
-      console.log('navigator.MediaDevices.getUserMedia error: ', error.message, error.name);
-    });
+  async function startCamera() {
+    // Try explicit size first, then fallback
+    const tries = [
+      { audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 } } },
+      { audio: false, video: true }
+    ];
 
-  // =====================
-  // Live canny loop (LEFT only)
-  // =====================
+    let lastErr = null;
+    for (const constraints of tries) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = stream;
+
+        // Important for Edge autoplay
+        try { await video.play(); } catch (_) {}
+
+        // Some browsers need metadata to be ready
+        await new Promise((res) => {
+          if (video.readyState >= 1) return res();
+          video.addEventListener('loadedmetadata', res, { once: true });
+        });
+
+        return;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('Unknown camera error');
+  }
+
+  // ---------------------
+  // Render loop (LEFT only)
+  // ---------------------
+  let mode = filterSelect.value;
   let rafId = null;
 
-  function startCannyLoop() {
-    if (rafId !== null) return;
-
-    const loop = () => {
-      if (filterSelect.value !== 'canny') {
-        stopCannyLoop();
-        return;
-      }
-
-      // Grab current frame
-      grabCtx.drawImage(video, 0, 0, grabCanvas.width, grabCanvas.height);
-      const img = grabCtx.getImageData(0, 0, grabCanvas.width, grabCanvas.height);
-
-      // Process
-      const g = Number(grainInput?.value ?? 35);
-      const edged = cannyLike(img, grabCanvas.width, grabCanvas.height, g);
-
-      // Paint ONLY to the live (left) canny canvas
-      liveCtx.putImageData(edged, 0, 0);
-
-      rafId = requestAnimationFrame(loop);
-    };
-
-    rafId = requestAnimationFrame(loop);
-  }
-
-  function stopCannyLoop() {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
-
-  function show(el) { el.style.display = ''; }
-  function hide(el) { el.style.display = 'none'; }
+  // Avoid stacking createImageBitmap promises on Edge
+  let bitmapBusy = false;
 
   function updateMode() {
-    const mode = filterSelect.value;
+    mode = filterSelect.value;
 
-    // Grain control only for canny
     if (grainContainer) {
       const on = (mode === 'canny');
       grainContainer.hidden = !on;
       grainContainer.style.display = on ? '' : 'none';
     }
+  }
 
-    if (mode === 'canny') {
-      // Left: show live canny canvas, hide video
-      hide(video);
-      show(liveCannyCanvas);
+  function startLoop() {
+    if (rafId) return;
 
-      // Ensure no CSS filter class is applied to canny surfaces
-      liveCannyCanvas.className = 'none';
+    const tick = () => {
+      renderLive();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
 
-      // IMPORTANT: do NOT change snapshotCanvas here.
-      // Snapshot stays whatever the last snapshot was.
+  function renderLive() {
+    if (video.readyState < 2) {
+      // No frame yet
+      liveCtx.clearRect(0, 0, W, H);
+      return;
+    }
 
-      startCannyLoop();
-    } else {
-      // Left: show video with CSS filter class
-      show(video);
-      hide(liveCannyCanvas);
+    if (mode !== 'canny') {
+      // Canvas-native filters (stable in Edge), with an Edge workaround for
+      // some GPU/driver issues that show a solid color when drawing video->canvas.
+      liveCtx.clearRect(0, 0, W, H);
+      liveCtx.filter = cssFilterForMode(mode);
 
-      video.className = mode;
+      if (isEdge && 'createImageBitmap' in window) {
+        if (bitmapBusy) return; // keep last drawn frame
+        bitmapBusy = true;
 
-      // IMPORTANT: do NOT change snapshotCanvas here either.
-      // Snapshot stays whatever the last snapshot was.
+        createImageBitmap(video)
+          .then((bmp) => {
+            liveCtx.drawImage(bmp, 0, 0, W, H);
+            bmp.close?.();
+          })
+          .catch(() => {
+            // Fallback to direct draw if ImageBitmap fails
+            liveCtx.drawImage(video, 0, 0, W, H);
+          })
+          .finally(() => {
+            liveCtx.filter = 'none';
+            bitmapBusy = false;
+          });
 
-      stopCannyLoop();
+        return;
+      }
+
+      liveCtx.drawImage(video, 0, 0, W, H);
+      liveCtx.filter = 'none';
+      return;
+    }
+
+    // Canny: process pixels
+    grabCtx.drawImage(video, 0, 0, W, H);
+    const img = grabCtx.getImageData(0, 0, W, H);
+    const g = Number(grainInput?.value ?? 35);
+    const edged = cannyLike(img, W, H, g);
+
+    liveCtx.putImageData(edged, 0, 0);
+  }
+
+  function cssFilterForMode(m) {
+    switch (m) {
+      case 'grayscale': return 'grayscale(1)';
+      case 'sepia': return 'sepia(1)';
+      case 'invert': return 'invert(1)';
+      case 'blur': return 'blur(3px)';
+      case 'none':
+      default: return 'none';
     }
   }
 
@@ -211,7 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // 4) thresholds (more grain => fewer edges)
+    // 4) thresholds
     const highT = 60 + g * 1.4; // 60..200
     const lowT = highT * 0.5;
 
@@ -301,7 +332,4 @@ document.addEventListener('DOMContentLoaded', () => {
   function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
   }
-
-  // Initial visibility
-  hide(liveCannyCanvas);
 });
